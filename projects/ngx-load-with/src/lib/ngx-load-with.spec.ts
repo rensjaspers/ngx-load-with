@@ -1,6 +1,16 @@
-import { Component, signal, viewChild } from '@angular/core';
+import { Component, effect, signal, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { BehaviorSubject, defer, NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import {
+  BehaviorSubject,
+  defer,
+  EMPTY,
+  finalize,
+  NEVER,
+  Observable,
+  of,
+  Subject,
+  throwError,
+} from 'rxjs';
 import { LoadingState, LoadSource, NgxLoadWith } from './ngx-load-with';
 
 @Component({
@@ -64,6 +74,40 @@ class MicrosyntaxHost {
     }
     return this.pendingTodo;
   };
+}
+
+@Component({
+  imports: [NgxLoadWith],
+  template: `<p *ngxLoadWith="live$ as live">{{ live }}</p>`,
+})
+class ListenerFreeHost {
+  readonly live$ = new BehaviorSubject('first');
+}
+
+@Component({
+  imports: [NgxLoadWith],
+  template: `<ng-template #loader="ngxLoadWith" [ngxLoadWith]="find" let-value>{{
+    value
+  }}</ng-template>`,
+})
+class EffectHost {
+  readonly loader = viewChild.required<NgxLoadWith<string>>('loader');
+  readonly trigger = signal(0);
+  readonly unrelated = signal(0);
+  calls = 0;
+
+  readonly find = (): Observable<string> => {
+    this.unrelated();
+    this.calls++;
+    return of(`load ${String(this.calls)}`);
+  };
+
+  constructor() {
+    effect(() => {
+      this.trigger();
+      this.loader().load();
+    });
+  }
 }
 
 @Component({
@@ -252,6 +296,63 @@ describe('NgxLoadWith', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('button')).toBe(errorButton);
     });
 
+    it('updates data bound with "as" for every emission without output listeners', async () => {
+      const liveFixture = TestBed.createComponent(ListenerFreeHost);
+      await liveFixture.whenStable();
+      const paragraph = (liveFixture.nativeElement as HTMLElement).querySelector('p');
+
+      liveFixture.componentInstance.live$.next('second');
+      await liveFixture.whenStable();
+
+      expect(paragraphsOf(liveFixture)).toEqual(['second']);
+      expect((liveFixture.nativeElement as HTMLElement).querySelector('p')).toBe(paragraph);
+    });
+
+    it('shows the newest error when errors follow each other', async () => {
+      await render({ source: NEVER });
+
+      host.loader().setError(new Error('first error'));
+      await settle();
+      host.loader().setError(new Error('second error'));
+      await settle();
+
+      expect(textOf()).toBe('second error Retry');
+    });
+
+    it('renders nothing when a first load is cancelled', async () => {
+      await render({ source: NEVER });
+
+      host.loader().cancel();
+      await settle();
+
+      expect(textOf()).toBe('');
+      expect(host.loader().state()).toEqual({ loading: false, loaded: false, error: null });
+    });
+
+    it('renders nothing when the source completes without a value', async () => {
+      await render({ source: EMPTY });
+
+      expect(textOf()).toBe('');
+      expect(host.loader().state()).toEqual({ loading: false, loaded: false, error: null });
+      expect(host.events).toEqual(['start', 'finish']);
+    });
+
+    it('keeps the loaded data when a reload completes without a value', async () => {
+      const sources = [of('first'), EMPTY];
+      await render({ source: () => sources.shift() ?? NEVER });
+
+      host.loader().load();
+      await settle();
+
+      expect(textOf()).toBe('first');
+      expect(host.loader().state()).toEqual({
+        loading: false,
+        loaded: true,
+        error: null,
+        data: 'first',
+      });
+    });
+
     it('supports the microsyntax with typed context and args', async () => {
       const microFixture = TestBed.createComponent(MicrosyntaxHost);
       await microFixture.whenStable();
@@ -385,6 +486,30 @@ describe('NgxLoadWith', () => {
     });
   });
 
+  describe('calls from reactive contexts', () => {
+    it('ignores load() before the first load and then loads once', async () => {
+      const effectFixture = TestBed.createComponent(EffectHost);
+      await effectFixture.whenStable();
+
+      expect(textOf(effectFixture)).toBe('load 1');
+      expect(effectFixture.componentInstance.calls).toBe(1);
+    });
+
+    it('does not track signals read by load() or the load function', async () => {
+      const effectFixture = TestBed.createComponent(EffectHost);
+      const effectHost = effectFixture.componentInstance;
+      await effectFixture.whenStable();
+
+      effectHost.trigger.set(1);
+      await effectFixture.whenStable();
+      effectHost.unrelated.set(1);
+      await effectFixture.whenStable();
+
+      expect(effectHost.calls).toBe(2);
+      expect(textOf(effectFixture)).toBe('load 2');
+    });
+  });
+
   describe('debouncing', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -452,6 +577,42 @@ describe('NgxLoadWith', () => {
   });
 
   describe('imperative API', () => {
+    it('clears the error when setData follows a failure', async () => {
+      await render({ source: throwError(() => new Error('boom')) });
+
+      host.loader().setData('recovered');
+      await settle();
+
+      expect(textOf()).toBe('recovered');
+      expect(host.loader().state()).toEqual({
+        loading: false,
+        loaded: true,
+        error: null,
+        data: 'recovered',
+      });
+    });
+
+    it('keeps one active source when a loadFinish listener reloads', async () => {
+      let active = 0;
+      const tracked = (): Observable<string> =>
+        defer(() => {
+          active++;
+          return NEVER;
+        }).pipe(finalize(() => active--));
+      await render({ source: tracked });
+      const subscription = host.loader().loadFinish.subscribe(() => {
+        subscription.unsubscribe();
+        host.loader().load();
+      });
+
+      host.loader().load();
+      host.loader().cancel();
+      await settle();
+
+      expect(active).toBe(1);
+      expect(host.loader().state().loading).toBe(true);
+    });
+
     it('shows data passed to setData and stops the running load', async () => {
       const response = new Subject<string>();
       await render({ source: response });
@@ -471,6 +632,11 @@ describe('NgxLoadWith', () => {
       await settle();
 
       expect(textOf()).toBe('manual error Retry');
+      expect(host.loader().state()).toEqual({
+        loading: false,
+        loaded: false,
+        error: new Error('manual error'),
+      });
       expect(response.observed).toBe(false);
     });
 
@@ -505,6 +671,11 @@ describe('NgxLoadWith', () => {
       await render({ source: throwError(() => new Error('boom')) });
 
       expect(host.events).toEqual(['start', 'error:boom', 'finish']);
+      expect(host.loader().state()).toEqual({
+        loading: false,
+        loaded: false,
+        error: new Error('boom'),
+      });
     });
 
     it('emits loadFinish when a load is cancelled', async () => {
@@ -513,6 +684,22 @@ describe('NgxLoadWith', () => {
       host.loader().cancel();
 
       expect(host.events).toEqual(['start', 'finish']);
+    });
+
+    it('does not emit loadFinish for a load that is replaced', async () => {
+      await render({ source: NEVER });
+
+      host.loader().load();
+
+      expect(host.events).toEqual(['start', 'start']);
+    });
+
+    it('does not emit loadFinish when nothing has started', async () => {
+      await render({ source: NEVER, debounceTime: 300 });
+
+      host.loader().cancel();
+
+      expect(host.events).toEqual([]);
     });
 
     it('emits every loading state change', async () => {

@@ -17,7 +17,14 @@
         "build": {
           "builder": "@angular/build:library",
           "options": {
-            "tsConfig": "projects/ngx-load-with/tsconfig.lib.json"
+            "tsConfig": "projects/ngx-load-with/tsconfig.lib.json",
+            "assets": [
+              {
+                "glob": "LICENSE",
+                "input": ".",
+                "output": "."
+              }
+            ]
           },
           "configurations": {
             "production": {},

@@ -1,7 +1,6 @@
 import {
   ChangeDetectorRef,
   computed,
-  DestroyRef,
   Directive,
   EmbeddedViewRef,
   inject,
@@ -10,6 +9,7 @@ import {
   booleanAttribute,
   output,
   Signal,
+  untracked,
   TemplateRef,
   ViewContainerRef,
 } from '@angular/core';
@@ -23,7 +23,7 @@ import {
   catchError,
   combineLatest,
   defer,
-  finalize,
+  defaultIfEmpty,
   isObservable,
   map,
   merge,
@@ -35,7 +35,9 @@ import {
   Subject,
   switchMap,
   takeUntil,
+  tap,
   timer,
+  withLatestFrom,
 } from 'rxjs';
 
 /**
@@ -75,7 +77,7 @@ interface RenderOptions {
 }
 
 interface Placeholder {
-  readonly phase: 'loading' | 'error';
+  readonly phase: 'idle' | 'loading' | 'error';
   readonly template: TemplateRef<unknown> | undefined;
   readonly error?: Error;
 }
@@ -105,7 +107,10 @@ export class NgxLoadWith<T = unknown, A = unknown> {
    */
   readonly source = input.required<LoadSource<T, A>>({ alias: 'ngxLoadWith' });
 
-  /** Argument passed to the `ngxLoadWith` function. Changing it reloads. */
+  /**
+   * Argument passed to the `ngxLoadWith` function. A new value reloads; values
+   * are compared by identity, so pass a stable object reference.
+   */
   readonly args = input<A>(undefined as A, { alias: 'ngxLoadWithArgs' });
 
   /** Template shown while loading. */
@@ -139,19 +144,22 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   /** Emits when the source errors. Values that are not an `Error` are wrapped in one. */
   readonly loadError = output<Error>();
 
-  /** Emits when a load ends: completed, failed, cancelled or replaced by a new load. */
+  /**
+   * Emits when a started load ends: the source completed or failed, or the load was
+   * stopped with `cancel()`, `setData()` or `setError()`.
+   */
   readonly loadFinish = output();
 
   private readonly templateRef = inject<TemplateRef<LoadedTemplateContext<T>>>(TemplateRef);
   private readonly viewContainer = inject(ViewContainerRef);
   private readonly changeDetector = inject(ChangeDetectorRef);
-  private readonly destroyRef = inject(DestroyRef);
 
   private readonly loadRequests = new Subject<void>();
   private readonly stopRequests = new Subject<void>();
   private readonly stateOverrides = new Subject<StateUpdate<T>>();
 
   private readonly loadCall = computed(() => this.createLoadCall(this.source(), this.args()));
+  private readonly loadCall$ = toObservable(this.loadCall);
 
   private readonly renderOptions = computed<RenderOptions>(() => ({
     loadingTemplate: this.loadingTemplate(),
@@ -161,9 +169,13 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private readonly state$ = merge(
     this.stateOverrides,
-    merge(toObservable(this.loadCall), this.loadRequests.pipe(map(() => this.loadCall()))).pipe(
-      switchMap((call) => this.runLoad(call)),
-    ),
+    merge(
+      this.loadCall$,
+      this.loadRequests.pipe(
+        withLatestFrom(this.loadCall$),
+        map(([, call]) => call),
+      ),
+    ).pipe(switchMap((call) => this.runLoad(call))),
   ).pipe(
     scan((state: LoadingState<T>, update) => ({ ...state, ...update }), INITIAL_STATE),
     startWith(INITIAL_STATE),
@@ -178,6 +190,7 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private loadedView?: EmbeddedViewRef<LoadedTemplateContext<T>>;
   private placeholder?: Placeholder;
+  private loadInProgress = false;
 
   constructor() {
     combineLatest([this.state$, toObservable(this.renderOptions)])
@@ -194,12 +207,17 @@ export class NgxLoadWith<T = unknown, A = unknown> {
     return true;
   }
 
-  /** Loads again. A load that is still running is cancelled first. */
+  /**
+   * Loads again. A load that is still running is cancelled first. Calls made before
+   * the first load has started are ignored.
+   */
   load(): void {
-    this.loadRequests.next();
+    untracked(() => {
+      this.loadRequests.next();
+    });
   }
 
-  /** Cancels the running load, if any, and stops loading. */
+  /** Cancels the running or pending load and stops loading. */
   cancel(): void {
     this.overrideState({ loading: false });
   }
@@ -215,8 +233,11 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   }
 
   private overrideState(update: StateUpdate<T>): void {
-    this.stopRequests.next();
-    this.stateOverrides.next(update);
+    untracked(() => {
+      this.stopRequests.next();
+      this.stateOverrides.next(update);
+      this.finishLoad();
+    });
   }
 
   private createLoadCall(source: LoadSource<T, A>, args: A): () => Observable<T> {
@@ -244,43 +265,49 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private fetch(call: () => Observable<T>): Observable<StateUpdate<T>> {
     return this.startLoad(call).pipe(
-      map((data) => this.handleData(data)),
-      catchError((error: unknown) => of(this.handleError(error))),
-      finalize(() => {
-        this.emitLoadFinish();
+      tap((data) => {
+        this.loadSuccess.emit(data);
+      }),
+      map((data): StateUpdate<T> => ({ loading: false, loaded: true, data })),
+      catchError((thrown: unknown) => this.handleError(thrown)),
+      defaultIfEmpty<StateUpdate<T>, StateUpdate<T>>({ loading: false }),
+      tap({
+        complete: () => {
+          this.finishLoad();
+        },
       }),
     );
   }
 
   private startLoad(call: () => Observable<T>): Observable<T> {
     return defer(() => {
+      this.loadInProgress = true;
       this.loadStart.emit();
       return call();
     });
   }
 
-  private handleData(data: T): StateUpdate<T> {
-    this.loadSuccess.emit(data);
-    return { loading: false, loaded: true, data };
+  private finishLoad(): void {
+    if (this.loadInProgress) {
+      this.loadInProgress = false;
+      this.loadFinish.emit();
+    }
   }
 
-  private handleError(thrown: unknown): StateUpdate<T> {
-    const error = this.toError(thrown);
-    this.loadError.emit(error);
-    return { loading: false, error };
+  private handleError(thrown: unknown): Observable<StateUpdate<T>> {
+    const error = this.normalizeError(thrown);
+    return of<StateUpdate<T>>({ loading: false, error }).pipe(
+      tap(() => {
+        this.loadError.emit(error);
+      }),
+    );
   }
 
-  private toError(thrown: unknown): Error {
+  private normalizeError(thrown: unknown): Error {
     if (thrown instanceof Error) {
       return thrown;
     }
     return new Error(String(thrown), { cause: thrown });
-  }
-
-  private emitLoadFinish(): void {
-    if (!this.destroyRef.destroyed) {
-      this.loadFinish.emit();
-    }
   }
 
   private render(state: LoadingState<T>, options: RenderOptions): void {
@@ -289,7 +316,7 @@ export class NgxLoadWith<T = unknown, A = unknown> {
     } else if (state.loaded && (!state.loading || options.staleData)) {
       this.renderLoaded(state);
     } else {
-      this.renderLoading(options.loadingTemplate);
+      this.renderPending(state.loading, options.loadingTemplate);
     }
     this.changeDetector.markForCheck();
   }
@@ -305,25 +332,37 @@ export class NgxLoadWith<T = unknown, A = unknown> {
     this.loadedView = this.viewContainer.createEmbeddedView(this.templateRef, context);
   }
 
-  private renderLoading(template: TemplateRef<unknown> | undefined): void {
-    const placeholder: Placeholder = { phase: 'loading', template };
-    if (this.isShowingPlaceholder(placeholder)) {
+  private renderPending(loading: boolean, template: TemplateRef<unknown> | undefined): void {
+    if (loading) {
+      this.showPlaceholder({ phase: 'loading', template }, template, {});
       return;
     }
-    this.showPlaceholder(placeholder, template, {});
+    this.showPlaceholder({ phase: 'idle', template: undefined }, undefined, {});
   }
 
   private renderError(error: Error, template: TemplateRef<ErrorTemplateContext> | undefined): void {
-    const placeholder: Placeholder = { phase: 'error', template, error };
+    const retry = (): void => {
+      this.load();
+    };
+    this.showPlaceholder({ phase: 'error', template, error }, template, {
+      $implicit: error,
+      retry,
+    });
+  }
+
+  private showPlaceholder<C>(
+    placeholder: Placeholder,
+    template: TemplateRef<C> | undefined,
+    context: C,
+  ): void {
     if (this.isShowingPlaceholder(placeholder)) {
       return;
     }
-    this.showPlaceholder(placeholder, template, {
-      $implicit: error,
-      retry: () => {
-        this.load();
-      },
-    });
+    this.clear();
+    this.placeholder = placeholder;
+    if (template) {
+      this.viewContainer.createEmbeddedView(template, context);
+    }
   }
 
   private isShowingPlaceholder(placeholder: Placeholder): boolean {
@@ -336,18 +375,6 @@ export class NgxLoadWith<T = unknown, A = unknown> {
       shown.template === placeholder.template &&
       shown.error === placeholder.error
     );
-  }
-
-  private showPlaceholder<C>(
-    placeholder: Placeholder,
-    template: TemplateRef<C> | undefined,
-    context: C,
-  ): void {
-    this.clear();
-    this.placeholder = placeholder;
-    if (template) {
-      this.viewContainer.createEmbeddedView(template, context);
-    }
   }
 
   private clear(): void {

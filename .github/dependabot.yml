@@ -9,7 +9,6 @@ updates:
     groups:
       angular:
         patterns: ['@angular/*', '@angular-devkit/*', 'ng-packagr']
-        update-types: [minor, patch]
       tooling:
         patterns: ['*']
         exclude-patterns: ['@angular/*', '@angular-devkit/*', 'ng-packagr']

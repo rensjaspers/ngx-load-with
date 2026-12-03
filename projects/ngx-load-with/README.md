@@ -264,27 +264,27 @@ Use the `ng-template` form when you need a reference to the directive (to call `
 | `ngxLoadWithDebounceTime`    | `debounceTime`    | `number` (ms); attribute strings are converted  | `0`         |
 | `ngxLoadWithStaleData`       | `staleData`       | `boolean`; the bare attribute means `true`      | `false`     |
 
-Changing `ngxLoadWith` or `ngxLoadWithArgs` starts a new load. The other inputs only change how the current state is shown.
+Changing `ngxLoadWith` or `ngxLoadWithArgs` starts a new load. Both are compared by identity: keep the function and the argument as stable references (a signal, a field, or an object literal in the template, which Angular only re-creates when its contents change). The other inputs only change how the current state is shown.
 
 ### Outputs
 
-| Output               | Payload           | Emits                                                       |
-| -------------------- | ----------------- | ----------------------------------------------------------- |
-| `loadStart`          | –                 | When the source is subscribed to, after any debounce.       |
-| `loadSuccess`        | `T`               | For every value the source emits.                           |
-| `loadError`          | `Error`           | When the source fails.                                      |
-| `loadFinish`         | –                 | When a load ends: completed, failed, cancelled or replaced. |
-| `loadingStateChange` | `LoadingState<T>` | On every state change, starting with the current state.     |
+| Output               | Payload           | Emits                                                                                                                                                                        |
+| -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loadStart`          | –                 | When the source is subscribed to, after any debounce.                                                                                                                        |
+| `loadSuccess`        | `T`               | For every value the source emits.                                                                                                                                            |
+| `loadError`          | `Error`           | When the source fails.                                                                                                                                                       |
+| `loadFinish`         | –                 | When a started load completes, fails, or is stopped with `cancel()`, `setData()` or `setError()`. Not when it is replaced by a new load, and not when the view is destroyed. |
+| `loadingStateChange` | `LoadingState<T>` | On every state change, starting with the current state.                                                                                                                      |
 
 ### Properties and methods
 
-| Member          | Description                                                                |
-| --------------- | -------------------------------------------------------------------------- |
-| `state`         | `Signal<LoadingState<T>>` with the current state.                          |
-| `load()`        | Loads again. A load that is still running is cancelled first.              |
-| `cancel()`      | Cancels the running or pending load and sets `loading` to `false`.         |
-| `setData(data)` | Cancels the running load and shows `data` as if the source had emitted it. |
-| `setError(err)` | Cancels the running load and shows `err` as if the source had failed.      |
+| Member          | Description                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `state`         | `Signal<LoadingState<T>>` with the current state.                                                                                    |
+| `load()`        | Loads again. A load that is still running is cancelled first. Calls before the first load has started are ignored.                   |
+| `cancel()`      | Cancels the running or pending load and sets `loading` to `false`. Previously loaded data stays; if there is none, nothing is shown. |
+| `setData(data)` | Cancels the running load and shows `data` as if the source had emitted it.                                                           |
+| `setError(err)` | Cancels the running load and shows `err` as if the source had failed.                                                                |
 
 ### Template context
 
@@ -325,7 +325,9 @@ type LoadSource<T, A = unknown> = Observable<T> | LoadFn<T, A>;
 - **Long-lived Observables** are supported: every emission updates the loaded template in place, without re-creating it.
 - **Errors**: if the source fails with a value that is not an `Error` (for example a string), it is wrapped in an `Error` with the original value as `cause`. A load function that throws instead of returning an Observable is treated as a failed load.
 - **Cancellation**: a new load, `cancel()`, `setData()`, `setError()` and destroying the view all unsubscribe from the running source.
+- **Empty sources**: a source that completes without a value ends the load. Previously loaded data stays; if there is none, nothing is shown.
 - **Debounce** applies to every load, including the first one and `load()` calls.
+- **Signals**: `load()`, `cancel()`, `setData()` and `setError()` do not track signals, so calling them from an `effect()` or `computed()` does not create dependencies.
 - **Change detection**: the directive marks its view for check when the state changes, so it works with `OnPush` components and zoneless apps.
 
 ## Migrating from version 4
@@ -335,14 +337,15 @@ Version 5 requires Angular 21 or 22 and uses signal inputs and outputs.
 1. **Rename the import**: `NgxLoadWithDirective` is now `NgxLoadWith`.
 2. **Remove `NgxLoadWithModule`**: import `NgxLoadWith` in the component's or NgModule's `imports` instead.
 3. **Reading inputs from code**: inputs are signals now. If you read them from a directive reference, call them: `loader.staleData()` instead of `loader.staleData`. Templates that bind inputs need no change.
-4. **Outputs** are `OutputEmitterRef`s. Template listeners keep working; code that called `.subscribe()` or `.emit()` on the old `EventEmitter`s must use `outputToObservable()` from `@angular/core/rxjs-interop`, or the new `state` signal.
+4. **Outputs** are `OutputRef`s instead of `EventEmitter`s. Template listeners and `.subscribe(callback)` keep working. Code that used them as RxJS Observables (`.pipe()`, `async` pipe) must wrap them with `outputToObservable()` from `@angular/core/rxjs-interop`, or read the new `state` signal. Do not call `.emit()` on the directive's outputs from outside.
 5. **Typed arguments**: the load function and `args` share a type parameter. With `strictTemplates`, `args: id$ | async` (which can be `null`) no longer fits a function that takes a `number`; make the parameter accept `null` or pass a signal.
 6. **Behaviour fixes** that may show up in tests:
-   - `cancel()` sets `loading` to `false` instead of leaving the directive in a loading state.
+   - `cancel()` sets `loading` to `false`; before anything has loaded, the loading template is removed.
+   - A source that completes without a value no longer leaves the directive loading.
    - `setError()` sets `loading` to `false`.
    - Without a debounce, loading starts synchronously instead of on the next macrotask.
    - Errors that are not an `Error` are wrapped (see [Behaviour details](#behaviour-details)).
-   - `loadFinish` no longer emits while the view is being destroyed.
+   - `loadFinish` no longer emits when a load is replaced by a new one or the view is destroyed.
 
 ## Contributing
 

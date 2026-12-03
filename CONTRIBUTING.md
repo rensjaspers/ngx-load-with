@@ -30,5 +30,5 @@ scripts/test-consumer.sh 22
 
 1. Create a branch and make your change with tests.
 2. Run `npm run check`.
-3. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages (`fix:`, `feat:`, `feat!:` …). Releases and the changelog are generated from them by semantic-release.
+3. Use [Conventional Commits](https://www.conventionalcommits.org/) in the Angular style (`fix: …`, `feat: …`). Releases and the changelog are generated from them by semantic-release. Mark a breaking change with a `BREAKING CHANGE: …` footer in the commit body; a `!` after the type alone does not trigger a major release.
 4. Open a pull request against `main`.
