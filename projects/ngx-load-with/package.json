@@ -1,18 +1,33 @@
 {
   "name": "ngx-load-with",
   "version": "0.0.0-semantically-released",
+  "description": "Angular structural directive that loads data from an Observable and renders loading, error and loaded templates.",
+  "keywords": [
+    "angular",
+    "directive",
+    "observable",
+    "rxjs",
+    "loading",
+    "async",
+    "signals"
+  ],
+  "author": "Rens Jaspers",
+  "license": "MIT",
+  "homepage": "https://github.com/rensjaspers/ngx-load-with#readme",
+  "bugs": "https://github.com/rensjaspers/ngx-load-with/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rensjaspers/ngx-load-with.git"
+  },
   "peerDependencies": {
-    "@angular/common": ">=16.0.0",
-    "@angular/core": ">=16.0.0",
-    "rxjs": ">=7.0.0"
+    "@angular/core": "^21.0.0 || ^22.0.0",
+    "rxjs": "^7.4.0"
   },
   "dependencies": {
     "tslib": "^2.3.0"
   },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/rensjaspers/ngx-load-with"
-  },
   "sideEffects": false,
-  "license": "MIT"
+  "exports": {
+    ".": "./src/public-api.ts"
+  }
 }

@@ -1,26 +1,34 @@
 # Contributing to ngx-load-with
 
-We welcome your contributions to `ngx-load-with`! Here are our guidelines:
-
-## Code of Conduct
-
-Please read and follow our [Code of Conduct](https://github.com/rensjaspers/ngx-load-with/blob/main/CODE_OF_CONDUCT.md).
+Thanks for helping out! Please follow the [Code of Conduct](https://github.com/rensjaspers/ngx-load-with/blob/main/CODE_OF_CONDUCT.md).
 
 ## Issues
 
-If you find any bugs or have a feature request, please check the issue tracker. If your issue doesn't exist, create a new one.
+Search the [issue tracker](https://github.com/rensjaspers/ngx-load-with/issues) first. For a bug, include the Angular version and a minimal reproduction.
 
-Before you submit your issue search the archive, maybe your question was already answered.
+## Development
 
-## Pull Requests
+Use the Node.js version in `.nvmrc` (any version Angular supports works too).
 
-To contribute, please create a Pull Request (PR):
+```bash
+npm ci
+npm test            # unit tests in watch mode (Vitest)
+npm run check       # what CI runs: format, lint, tests with coverage, build
+```
 
-1. Fork the `ngx-load-with` repo.
-2. Create a new branch in your forked repository.
-3. Make your changes and commit them with a clear message.
-4. Open a Pull Request against the `main` branch of `ngx-load-with`.
+The library lives in `projects/ngx-load-with`. Tests must keep 100% coverage.
 
-Your PR should have a clear title and description. It will be reviewed and, if approved, merged by the maintainers.
+To check the packed library in a fresh app for a supported Angular major:
 
-Thanks for helping to improve `ngx-load-with`!
+```bash
+npm run build
+scripts/test-consumer.sh 21
+scripts/test-consumer.sh 22
+```
+
+## Pull requests
+
+1. Create a branch and make your change with tests.
+2. Run `npm run check`.
+3. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages (`fix:`, `feat:`, `feat!:` …). Releases and the changelog are generated from them by semantic-release.
+4. Open a pull request against `main`.

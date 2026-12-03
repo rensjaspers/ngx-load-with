@@ -1,301 +1,308 @@
 # NgxLoadWith
 
-Welcome to `NgxLoadWith`, a powerful tool for Observable-based data loading in Angular.
+Load data from an Observable in your Angular template, with loading and error states handled for you.
 
 [![Build status](https://img.shields.io/github/actions/workflow/status/rensjaspers/ngx-load-with/ci.yml?branch=main)](https://github.com/rensjaspers/ngx-load-with/actions/workflows/ci.yml)
 [![NPM version](https://img.shields.io/npm/v/ngx-load-with.svg)](https://www.npmjs.com/package/ngx-load-with)
 [![NPM downloads](https://img.shields.io/npm/dt/ngx-load-with.svg)](https://www.npmjs.com/package/ngx-load-with)
 [![MIT license](https://img.shields.io/github/license/rensjaspers/ngx-load-with)](https://github.com/rensjaspers/ngx-load-with/blob/main/LICENSE)
 [![Minzipped size](https://img.shields.io/bundlephobia/minzip/ngx-load-with)](https://bundlephobia.com/result?p=ngx-load-with)
-[![CodeFactor](https://img.shields.io/codefactor/grade/github/rensjaspers/ngx-load-with)](https://www.codefactor.io/repository/github/rensjaspers/ngx-load-with)
 [![Codecov](https://img.shields.io/codecov/c/github/rensjaspers/ngx-load-with)](https://app.codecov.io/gh/rensjaspers/ngx-load-with)
 
-```angular
-<div *ngxLoadWith="unreadCount$ as count">
-  You have {{ count }} unread messages
-</div>
-<!-- Output: You have 0 unread messages -->
+```html
+<ul *ngxLoadWith="todos$ as todos; loadingTemplate: loading; errorTemplate: error">
+  @for (todo of todos; track todo.id) {
+  <li>{{ todo.title }}</li>
+  }
+</ul>
+<ng-template #loading>Loading…</ng-template>
+<ng-template #error let-error let-retry="retry">
+  {{ error.message }} <button type="button" (click)="retry()">Retry</button>
+</ng-template>
 ```
 
-With `NgxLoadWithDirective`, you can easily display data from an Observable in your template. You won’t have to worry about performance, errors, or managing the loading state. Plus, it lets you handle reloading and more advanced tasks, all with minimal RxJS knowledge.
+- **Loading, error and loaded templates** without `@if` chains or `async` pipes.
+- **Reloads when its inputs change**: pass a function and an argument, and it loads again when the argument changes. Previous requests are cancelled.
+- **Debounce, retry, reload, cancel** and **stale data while reloading**.
+- **Signals**: the loading state is available as a signal; inputs and outputs are signal-based.
+- **Zoneless and `OnPush` ready**, **typed templates**, and no dependencies besides Angular and RxJS.
+- **No leaks**: subscriptions end when the view is destroyed.
 
-**Key Features:**
+## Contents
 
-- 💡 **Declarative UI State Management:** Automates transitions between loading, success, and error states, eliminating the need for if-statements.
-- 🚀 **Performance:** Optimized for efficiency, aligns with Angular's OnPush change detection.
-- 🛡️ **Memory Safety:** Automatically unsubscribes from Observables to prevent memory leaks.
-- ⚖️ **Lightweight and Independent:** Zero dependencies, easily integrates into any project.
-- ⚡️ **Dynamic Data Loading:** Supports loading data based on dynamic parameters.
-- 🎮 **Control Over Data Loading:** Offers methods for reloading and canceling requests.
-
-## Table of Contents
-
-- [Demo](#demo)
 - [Installation](#installation)
 - [Usage](#usage)
-  - [Basic usage](#basic-usage)
-  - [Showing loading and error templates](#showing-loading-and-error-templates)
-  - [Loading based on changes to other data](#loading-based-on-changes-to-other-data)
+  - [Loading and error templates](#loading-and-error-templates)
+  - [Loading based on arguments](#loading-based-on-arguments)
+  - [Searching with a debounce](#searching-with-a-debounce)
   - [Reloading](#reloading)
-  - [Showing previously loaded data while reloading](#showing-previously-loaded-data-while-reloading)
-- [Note on Microsyntax](#note-on-microsyntax)
+  - [Showing stale data while reloading](#showing-stale-data-while-reloading)
+  - [Reading the loading state](#reading-the-loading-state)
+  - [Listening to events](#listening-to-events)
+  - [Setting data or errors yourself](#setting-data-or-errors-yourself)
+- [Microsyntax or `ng-template`](#microsyntax-or-ng-template)
 - [API](#api)
-  - [Inputs](#inputs)
-  - [Outputs](#outputs)
-  - [Methods](#methods)
-- [License](#license)
+- [Behaviour details](#behaviour-details)
+- [Migrating from version 4](#migrating-from-version-4)
 - [Contributing](#contributing)
-- [Credits](#credits)
-
-## Demo
-
-Check out these live examples of `NgxLoadWith` in action:
-
-- ⚡️ [Basic Usage Example](https://stackblitz.com/edit/stackblitz-starters-ygxc6t?file=src%2Fmain.ts): Easily load data and show loading and error templates.
-- ⚡️ [Advanced Usage Example](https://stackblitz.com/edit/angular-kkldgb-kldaa7?file=src%2Fapp%2Fapp.component.html): Load data based to changes in a searchbar.
 
 ## Installation
-
-To install `NgxLoadWith`, run the following command:
 
 ```bash
 npm install ngx-load-with
 ```
 
-> Note: you need Angular version 16 or higher. For Angular 15, use `ngx-load-with@1`.
+| ngx-load-with | Angular  |
+| ------------- | -------- |
+| 5.x           | 21, 22   |
+| 4.x           | 16 to 20 |
+| 1.x           | 15       |
 
-To use `NgxLoadWith`, import `NgxLoadWithDirective` in your Angular component:
+Import the directive into a component:
 
-```typescript
-import { NgxLoadWithDirective } from "ngx-load-with";
+```ts
+import { Component } from '@angular/core';
+import { NgxLoadWith } from 'ngx-load-with';
 
 @Component({
-  selector: "app-my-component",
-  templateUrl: "./my-component.component.html",
-  standalone: true,
-  imports: [NgxLoadWithDirective],
+  selector: 'app-todos',
+  imports: [NgxLoadWith],
+  templateUrl: './todos.html',
 })
-export class MyComponent {}
+export class Todos {}
 ```
-
-> Note: in projects using `NgModules`, `NgxLoadWithModule` can be imported in your Angular module.
 
 ## Usage
 
-### Basic usage
+### Loading and error templates
 
-Load data from an Observable and display it in your template:
-
-⚡️ **[Live Example](https://stackblitz.com/edit/stackblitz-starters-hygzxn?file=src%2Fmain.ts)**
-
-```angular
-<ul *ngxLoadWith="todos$ as todos">
+```html
+<ul *ngxLoadWith="todos$ as todos; loadingTemplate: loading; errorTemplate: error">
   @for (todo of todos; track todo.id) {
-    <li>{{ todo.title }}</li>
+  <li>{{ todo.title }}</li>
+  }
+</ul>
+<ng-template #loading>Loading…</ng-template>
+<ng-template #error let-error let-retry="retry">
+  {{ error.message }} <button type="button" (click)="retry()">Retry</button>
+</ng-template>
+```
+
+```ts
+export class Todos {
+  readonly todos$ = inject(HttpClient).get<Todo[]>('api/todos');
+}
+```
+
+Both templates are optional. Without a loading template nothing is shown while loading; without an error template nothing is shown on failure.
+
+### Loading based on arguments
+
+Pass a function instead of an Observable, and an argument with `args`. The function is called with that argument, and again whenever the argument changes. A request that is still running is cancelled.
+
+```html
+<article *ngxLoadWith="getTodo as todo; args: id()">
+  <h1>{{ todo.title }}</h1>
+</article>
+```
+
+```ts
+export class TodoPage {
+  readonly id = input.required<number>();
+
+  readonly getTodo = (id: number) => this.http.get<Todo>(`api/todos/${id}`);
+
+  private readonly http = inject(HttpClient);
+}
+```
+
+The template is type checked: `todo` is a `Todo`, and `args` must match the function's parameter.
+
+### Searching with a debounce
+
+```html
+<input type="search" [value]="query()" (input)="query.set($any($event.target).value)" />
+
+<ul *ngxLoadWith="findTodos as todos; args: query(); debounceTime: 300">
+  @for (todo of todos; track todo.id) {
+  <li>{{ todo.title }}</li>
   }
 </ul>
 ```
 
-```typescript
-@Component({...})
-export class MyComponent {
-  todos$ = inject(HttpClient).get<Todo[]>('api/todos');
+```ts
+export class TodoSearch {
+  readonly query = signal('');
+
+  readonly findTodos = (query: string) =>
+    this.http.get<Todo[]>('api/todos', { params: { q: query } });
+
+  private readonly http = inject(HttpClient);
 }
 ```
 
-### Showing loading and error templates
-
-Display a loading message while data is being loaded, and an error message if an error occurs:
-
-⚡️ **[Live Example](https://stackblitz.com/edit/stackblitz-starters-ygxc6t?file=src%2Fmain.ts)**
-
-```angular
-<ul
-  *ngxLoadWith="todos$ as todos; loadingTemplate: loading; errorTemplate: error"
->
-  @for (todo of todos; track todo.id) {
-    <li>{{ todo.title }}</li>
-  }
-</ul>
-<ng-template #loading>Loading...</ng-template>
-<ng-template #error let-error>{{ error.message }}</ng-template>
-```
-
-### Loading based on changes to other data
-
-`NgxLoadWith` can respond to dynamic data changes if you pass it a function instead of a plain Observable. This function is invoked when the input arguments change.
-
-**Example 1: Fetching data using route parameters:**
-
-```angular
-<div *ngxLoadWith="getTodo as todo; args: routeParams$ | async">
-  {{ todo.title }}
-</div>
-```
-
-```typescript
-@Component({...})
-export class MyComponent {
-  routeParams$ = inject(ActivatedRoute).params;
-
-  getTodo = ({id}) => this.http.get<Todo>('api/todos/' + id);
-
-  private http = inject(HttpClient);
-}
-```
-
-**Example 2: Searching data based on user input:**
-
-```angular
-<input ngModel #searchbox />
-<ul *ngxLoadWith="findTodos as todos; args: searchbox.value; debounceTime: 300">
-  @for (todo of todos; track todo.id) {
-    <li>{{ todo.title }}</li>
-  }
-</ul>
-```
-
-```typescript
-@Component({...})
-export class MyComponent {
-  findTodos = (keywords: string) => this.http.get<Todo[]>('api/todos', { params: { q: keywords} });
-
-  private http = inject(HttpClient);
-}
-```
-
-In these examples, `getTodo` and `findTodos` are functions that return Observables based on dynamic parameters. When these parameters change, `NgxLoadWith` automatically invokes the respective function with the updated parameters, effectively reloading the data.
+The directive waits 300 ms after the last change before it loads.
 
 ### Reloading
 
-Reload data when a button is clicked:
+Get a reference to the directive with `#name="ngxLoadWith"` and call `load()`. This needs the [`ng-template` form](#microsyntax-or-ng-template).
 
-⚡️ **[Live Example](https://stackblitz.com/edit/stackblitz-starters-eknilk?file=src%2Fmain.ts)**
-
-```angular
-<button (click)="todosLoader.load()">Reload</button>
+```html
+<button type="button" (click)="todosLoader.load()">Reload</button>
 
 <ng-template #todosLoader="ngxLoadWith" [ngxLoadWith]="todos$" let-todos>
   <ul>
     @for (todo of todos; track todo.id) {
-      <li>{{ todo.title }}</li>
+    <li>{{ todo.title }}</li>
     }
   </ul>
 </ng-template>
 ```
 
-> **Important:** If you plan to use the `NgxLoadWithDirective.load` method in your template, please note that you cannot use the `*ngxLoadWith` microsyntax. See [note on microsyntax](#note-on-microsyntax) for more details.
+### Showing stale data while reloading
 
-### Showing previously loaded data while reloading
+With `staleData`, the previous data stays on screen while new data loads. The `loading` context variable tells you a reload is running.
 
-Reload data when a button is clicked, but display stale data while the new data is being loaded:
-
-⚡️ **[Live Example](https://stackblitz.com/edit/stackblitz-starters-vy9naj?file=src%2Fmain.ts)**
-
-```angular
-<button (click)="todosLoader.load()">Reload</button>
+```html
+<button type="button" (click)="todosLoader.load()">Reload</button>
 
 <ng-template
   #todosLoader="ngxLoadWith"
   [ngxLoadWith]="todos$"
-  [ngxLoadWithStaleData]="true"
+  ngxLoadWithStaleData
   let-todos
   let-loading="loading"
 >
   @if (loading) {
-    Reloading...
+  <p>Refreshing…</p>
   }
   <ul>
     @for (todo of todos; track todo.id) {
-      <li>{{ todo.title }}</li>
+    <li>{{ todo.title }}</li>
     }
   </ul>
 </ng-template>
 ```
 
-> **Important:** If you plan to use the `NgxLoadWithDirective.load` method in your template, please note that you cannot use the `*ngxLoadWith` microsyntax. See [note on microsyntax](#note-on-microsyntax) for more details.
+### Reading the loading state
 
-## Note on Microsyntax
+`state` is a signal with the current [`LoadingState`](#types):
 
-When using the `NgxLoadWithDirective`, you have two options for syntax:
+```html
+<ng-template #todosLoader="ngxLoadWith" [ngxLoadWith]="todos$" let-todos>…</ng-template>
 
-1. **Microsyntax:** This shorter, more compact syntax is easy to read and sufficient for many common use cases. For example:
+<button type="button" [disabled]="todosLoader.state().loading" (click)="todosLoader.load()">
+  Reload
+</button>
+```
 
-   ```angular
-   <div *ngxLoadWith="getTodo as todo; args: id">...</div>
-   ```
+### Listening to events
 
-2. **Normal syntax:** The longer form syntax is necessary when you need to create a directive reference in your template or listen to output events emitted by the directive. For example:
+```html
+<ng-template
+  [ngxLoadWith]="todos$"
+  (loadStart)="onLoadStart()"
+  (loadSuccess)="onTodos($event)"
+  (loadError)="onError($event)"
+  (loadFinish)="onLoadFinish()"
+  let-todos
+>
+  …
+</ng-template>
+```
 
-   ```angular
-   <ng-template
-     #loader="ngxLoadWith"
-     [ngxLoadWith]="getTodo"
-     [ngxLoadWithArgs]="id"
-     let-todo
-   >
-     <div>...</div>
-   </ng-template>
-   ```
+### Setting data or errors yourself
 
-   In this example, `#loader="ngxLoadWith"` creates a reference to the `NgxLoadWithDirective` instance, allowing you to call the `load()` method in your template:
+`setData()` and `setError()` stop the running load and show the given data or error. Use them, for example, to show a saved item without loading it again:
 
-   ```angular
-   <button (click)="loader.load()">Reload</button>
-   ```
+```ts
+export class TodoPage {
+  private readonly todoLoader = viewChild.required<NgxLoadWith<Todo, number>>('todoLoader');
 
-   Additionally, using the normal syntax allows you to listen to output events:
+  save(todo: Todo): void {
+    this.http.put<Todo>(`api/todos/${todo.id}`, todo).subscribe((saved) => {
+      this.todoLoader().setData(saved);
+    });
+  }
+}
+```
 
-   ```angular
-   <ng-template
-     #loader="ngxLoadWith"
-     [ngxLoadWith]="getTodos"
-     (loadSuccess)="onSuccess($event)"
-     (loadError)="onError($event)"
-     let-todos
-   >
-     <div>...</div>
-   </ng-template>
-   ```
+## Microsyntax or `ng-template`
+
+The short `*ngxLoadWith` form covers most cases:
+
+```html
+<div *ngxLoadWith="getTodo as todo; args: id(); loadingTemplate: loading">…</div>
+```
+
+Microsyntax keys map to inputs: `args` → `ngxLoadWithArgs`, `loadingTemplate` → `ngxLoadWithLoadingTemplate`, and so on.
+
+Use the `ng-template` form when you need a reference to the directive (to call `load()` or read `state()`) or want to listen to its outputs:
+
+```html
+<ng-template
+  #loader="ngxLoadWith"
+  [ngxLoadWith]="getTodo"
+  [ngxLoadWithArgs]="id()"
+  (loadError)="onError($event)"
+  let-todo
+>
+  …
+</ng-template>
+```
 
 ## API
 
 ### Inputs
 
-- `ngxLoadWith: (args?: any) => Observable<T> | Observable<T>`: A function returning an Observable of the data to be loaded, or a plain Observable.
-- `args: unknown`: An argument to be passed to the `ngxLoadWith` function (if it's a function). Changes to this argument will trigger a reload.
-- `loadingTemplate: TemplateRef<unknown>`: An optional template to be displayed while the data is being loaded.
-- `errorTemplate: TemplateRef<ErrorTemplateContext>`: An optional template to be displayed when an error occurs while loading the data.
-- `debounceTime: number`: The amount of time in milliseconds to debounce the load trigger.
-- `staleData: boolean`: A boolean indicating whether to show previously loaded data while reloading.
+| Input                        | Microsyntax key   | Type                                            | Default     |
+| ---------------------------- | ----------------- | ----------------------------------------------- | ----------- |
+| `ngxLoadWith` (required)     | –                 | `Observable<T>` or `(args: A) => Observable<T>` |             |
+| `ngxLoadWithArgs`            | `args`            | `A`                                             | `undefined` |
+| `ngxLoadWithLoadingTemplate` | `loadingTemplate` | `TemplateRef<unknown>`                          | none        |
+| `ngxLoadWithErrorTemplate`   | `errorTemplate`   | `TemplateRef<ErrorTemplateContext>`             | none        |
+| `ngxLoadWithDebounceTime`    | `debounceTime`    | `number` (ms); attribute strings are converted  | `0`         |
+| `ngxLoadWithStaleData`       | `staleData`       | `boolean`; the bare attribute means `true`      | `false`     |
+
+Changing `ngxLoadWith` or `ngxLoadWithArgs` starts a new load. The other inputs only change how the current state is shown.
 
 ### Outputs
 
-- `loadStart: EventEmitter<void>`: Emits when the data loading process starts.
-- `loadSuccess: EventEmitter<T>`: Emits when the data loading process is successful.
-- `loadError: EventEmitter<Error>`: Emits when an error occurs while loading the data.
-- `loadFinish: EventEmitter<void>`: Emits when the data loading process finishes, regardless of success or failure.
-- `loadingStateChange: EventEmitter<LoadingState<T>>`: Emits when the loading state changes.
+| Output               | Payload           | Emits                                                       |
+| -------------------- | ----------------- | ----------------------------------------------------------- |
+| `loadStart`          | –                 | When the source is subscribed to, after any debounce.       |
+| `loadSuccess`        | `T`               | For every value the source emits.                           |
+| `loadError`          | `Error`           | When the source fails.                                      |
+| `loadFinish`         | –                 | When a load ends: completed, failed, cancelled or replaced. |
+| `loadingStateChange` | `LoadingState<T>` | On every state change, starting with the current state.     |
 
-> **Important:** If you plan to listen to the above output events, please note that you cannot use the `*ngxLoadWith` microsyntax. See [note on microsyntax](#note-on-microsyntax) for more details on using the normal syntax.
+### Properties and methods
 
-### Methods
+| Member          | Description                                                                |
+| --------------- | -------------------------------------------------------------------------- |
+| `state`         | `Signal<LoadingState<T>>` with the current state.                          |
+| `load()`        | Loads again. A load that is still running is cancelled first.              |
+| `cancel()`      | Cancels the running or pending load and sets `loading` to `false`.         |
+| `setData(data)` | Cancels the running load and shows `data` as if the source had emitted it. |
+| `setError(err)` | Cancels the running load and shows `err` as if the source had failed.      |
 
-- `load()`: Triggers a reload of the data. Previous load requests are cancelled.
-- `cancel()`: Cancels any pending load requests.
-- `setData(data: T)`: Updates the loading state as if the passed data were loaded through the `ngxLoadWith` function.
-- `setError(error: Error)`: Updates the loading state as if the passed error were thrown by the `ngxLoadWith` function.
+### Template context
 
-> **Important:** If you plan to use the above methods in your template, please note that you cannot use the `*ngxLoadWith` microsyntax. See [note on microsyntax](#note-on-microsyntax) for more details on using the normal syntax.
+| Variable                                            | Type      | Description                                      |
+| --------------------------------------------------- | --------- | ------------------------------------------------ |
+| `let-data` / `as data` (`$implicit`, `ngxLoadWith`) | `T`       | The loaded data.                                 |
+| `let-loading="loading"`                             | `boolean` | `true` while reloading with `staleData` enabled. |
 
-### Interfaces
+The error template gets `$implicit` (the `Error`) and `retry` (a function that loads again).
 
-```typescript
+### Types
+
+```ts
 interface LoadingState<T = unknown> {
-  loading: boolean;
-  loaded: boolean;
-  error?: Error | null;
-  data?: T;
+  readonly loading: boolean;
+  readonly loaded: boolean;
+  readonly error?: Error | null;
+  readonly data?: T;
 }
 
 interface LoadedTemplateContext<T = unknown> {
@@ -308,16 +315,43 @@ interface ErrorTemplateContext {
   $implicit: Error;
   retry: () => void;
 }
+
+type LoadFn<T, A = unknown> = (args: A) => Observable<T>;
+type LoadSource<T, A = unknown> = Observable<T> | LoadFn<T, A>;
 ```
 
-## License
+## Behaviour details
 
-`NgxLoadWith` is licensed under the MIT License. See the [LICENSE](https://github.com/rensjaspers/ngx-load-with/blob/main/LICENSE) file for details.
+- **Long-lived Observables** are supported: every emission updates the loaded template in place, without re-creating it.
+- **Errors**: if the source fails with a value that is not an `Error` (for example a string), it is wrapped in an `Error` with the original value as `cause`. A load function that throws instead of returning an Observable is treated as a failed load.
+- **Cancellation**: a new load, `cancel()`, `setData()`, `setError()` and destroying the view all unsubscribe from the running source.
+- **Debounce** applies to every load, including the first one and `load()` calls.
+- **Change detection**: the directive marks its view for check when the state changes, so it works with `OnPush` components and zoneless apps.
+
+## Migrating from version 4
+
+Version 5 requires Angular 21 or 22 and uses signal inputs and outputs.
+
+1. **Rename the import**: `NgxLoadWithDirective` is now `NgxLoadWith`.
+2. **Remove `NgxLoadWithModule`**: import `NgxLoadWith` in the component's or NgModule's `imports` instead.
+3. **Reading inputs from code**: inputs are signals now. If you read them from a directive reference, call them: `loader.staleData()` instead of `loader.staleData`. Templates that bind inputs need no change.
+4. **Outputs** are `OutputEmitterRef`s. Template listeners keep working; code that called `.subscribe()` or `.emit()` on the old `EventEmitter`s must use `outputToObservable()` from `@angular/core/rxjs-interop`, or the new `state` signal.
+5. **Typed arguments**: the load function and `args` share a type parameter. With `strictTemplates`, `args: id$ | async` (which can be `null`) no longer fits a function that takes a `number`; make the parameter accept `null` or pass a signal.
+6. **Behaviour fixes** that may show up in tests:
+   - `cancel()` sets `loading` to `false` instead of leaving the directive in a loading state.
+   - `setError()` sets `loading` to `false`.
+   - Without a debounce, loading starts synchronously instead of on the next macrotask.
+   - Errors that are not an `Error` are wrapped (see [Behaviour details](#behaviour-details)).
+   - `loadFinish` no longer emits while the view is being destroyed.
 
 ## Contributing
 
-Contributions are welcome! See the [CONTRIBUTING](https://github.com/rensjaspers/ngx-load-with/blob/main/CONTRIBUTING.md) file for details.
+Contributions are welcome. See [CONTRIBUTING](https://github.com/rensjaspers/ngx-load-with/blob/main/CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](https://github.com/rensjaspers/ngx-load-with/blob/main/LICENSE).
 
 ## Credits
 
-This project is developed and managed by [Rens Jaspers](https://github.com/rensjaspers). It draws significant inspiration from [ngx-observe](https://github.com/nilsmehlhorn/ngx-observe) and [react-async](https://www.npmjs.com/package/react-async).
+Developed by [Rens Jaspers](https://github.com/rensjaspers). Inspired by [ngx-observe](https://github.com/nilsmehlhorn/ngx-observe) and [react-async](https://www.npmjs.com/package/react-async).

@@ -1,35 +1,51 @@
 {
   "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
   "version": 1,
+  "cli": {
+    "packageManager": "npm",
+    "analytics": false,
+    "schematicCollections": ["angular-eslint"]
+  },
   "newProjectRoot": "projects",
   "projects": {
     "ngx-load-with": {
       "projectType": "library",
       "root": "projects/ngx-load-with",
       "sourceRoot": "projects/ngx-load-with/src",
-      "prefix": "lib",
+      "prefix": "ngx",
       "architect": {
         "build": {
-          "builder": "@angular-devkit/build-angular:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
-            "project": "projects/ngx-load-with/ng-package.json"
+            "tsConfig": "projects/ngx-load-with/tsconfig.lib.json"
           },
           "configurations": {
-            "production": {
-              "tsConfig": "projects/ngx-load-with/tsconfig.lib.prod.json"
-            },
+            "production": {},
             "development": {
-              "tsConfig": "projects/ngx-load-with/tsconfig.lib.json"
+              "compilationMode": "full",
+              "declarationMap": true
             }
           },
           "defaultConfiguration": "production"
         },
         "test": {
-          "builder": "@angular-devkit/build-angular:karma",
+          "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/ngx-load-with/tsconfig.spec.json",
-            "karmaConfig": "projects/ngx-load-with/karma.conf.js",
-            "polyfills": ["zone.js", "zone.js/testing"]
+            "coverageInclude": ["projects/ngx-load-with/src/lib/**/*.ts"],
+            "coverageReporters": ["text-summary", "lcov"],
+            "coverageThresholds": {
+              "statements": 100,
+              "branches": 100,
+              "functions": 100,
+              "lines": 100
+            }
+          }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:lint",
+          "options": {
+            "lintFilePatterns": ["projects/ngx-load-with/**/*.ts"]
           }
         }
       }
