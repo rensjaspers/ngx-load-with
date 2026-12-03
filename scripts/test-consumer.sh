@@ -38,6 +38,6 @@ npm install --no-save --no-package-lock --no-audit --no-fund \
   "jsdom@$jsdom" \
   "./$tarball"
 
-npx ng version | grep -E '^(Angular|@angular/core)'
+npx ng version
 npx ng build
 npx ng test --watch=false
