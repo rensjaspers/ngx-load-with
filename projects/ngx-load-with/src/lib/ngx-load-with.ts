@@ -22,6 +22,8 @@ import {
 import {
   catchError,
   combineLatest,
+  concat,
+  concatMap,
   defaultIfEmpty,
   isObservable,
   map,
@@ -84,6 +86,7 @@ interface Placeholder {
 type StateUpdate<T> = Partial<LoadingState<T>>;
 
 const INITIAL_STATE: LoadingState<never> = { loading: false, loaded: false };
+const LOADING_UPDATE: Partial<LoadingState<never>> = { loading: true, error: null };
 
 /**
  * Structural directive that subscribes to an Observable (or a function that
@@ -154,7 +157,6 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   private readonly changeDetector = inject(ChangeDetectorRef);
 
   private readonly loadRequests = new Subject<void>();
-  private readonly stopRequests = new Subject<void>();
   private readonly stateOverrides = new Subject<StateUpdate<T>>();
 
   private readonly loadCall = computed(() => this.createLoadCall(this.source(), this.args()));
@@ -166,11 +168,14 @@ export class NgxLoadWith<T = unknown, A = unknown> {
     staleData: this.staleData(),
   }));
 
+  // Subscription order matters. state$ subscribes to stateOverrides before any load's
+  // takeUntil does, so an override updates the state before it stops the running load, and a
+  // load that a state listener starts in response is not stopped (Subject notifies a snapshot).
+  // In the inner merge, withLatestFrom must see a new call before the input branch starts it,
+  // so a listener that calls load() during that load gets the new args.
   private readonly state$ = merge(
     this.stateOverrides,
     merge(
-      // Keep this branch first: withLatestFrom must see a new call before the input branch
-      // starts it, so a listener that calls load() during that load gets the new args.
       this.loadRequests.pipe(
         withLatestFrom(this.loadCall$),
         map(([, call]) => call),
@@ -235,7 +240,6 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   private overrideState(update: StateUpdate<T>): void {
     untracked(() => {
       this.stateOverrides.next(update);
-      this.stopRequests.next();
     });
   }
 
@@ -247,10 +251,19 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   }
 
   private runLoad(call: () => Observable<T>): Observable<StateUpdate<T>> {
-    return this.waitForDebounce().pipe(
-      takeUntil(this.stopRequests),
-      switchMap(() => this.fetch(call)),
-      startWith<StateUpdate<T>>({ loading: true, error: null }),
+    return this.prepareLoad().pipe(
+      concatMap((ready) => {
+        if (ready) {
+          return this.fetch(call);
+        }
+        return of(LOADING_UPDATE);
+      }),
+    );
+  }
+
+  private prepareLoad(): Observable<boolean> {
+    return concat(of(false), this.waitForDebounce().pipe(map(() => true))).pipe(
+      takeUntil(this.stateOverrides),
     );
   }
 
@@ -266,7 +279,7 @@ export class NgxLoadWith<T = unknown, A = unknown> {
     return this.loadData(call).pipe(
       catchError((thrown: unknown) => this.handleError(thrown)),
       defaultIfEmpty<StateUpdate<T>, StateUpdate<T>>({ loading: false }),
-      takeUntil(this.stopRequests),
+      takeUntil(this.stateOverrides),
       tap({
         complete: () => {
           this.loadFinish.emit();

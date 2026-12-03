@@ -626,6 +626,105 @@ describe('NgxLoadWith', () => {
     });
   });
 
+  describe('state listeners that call back into the directive', () => {
+    function onceWhen(matches: (state: LoadingState<string>) => boolean, action: () => void): void {
+      let done = false;
+      host.loader().loadingStateChange.subscribe((state) => {
+        if (!done && matches(state)) {
+          done = true;
+          action();
+        }
+      });
+    }
+
+    function trackActive(counter: { active: number }): Observable<string> {
+      return defer(() => {
+        counter.active++;
+        return NEVER;
+      }).pipe(finalize(() => counter.active--));
+    }
+
+    it('keeps a load that a state listener starts after setError', async () => {
+      const counter = { active: 0 };
+      await render({ source: () => trackActive(counter) });
+      onceWhen(
+        (state) => Boolean(state.error),
+        () => {
+          host.loader().load();
+        },
+      );
+
+      host.loader().setError(new Error('boom'));
+      await settle();
+
+      expect(counter.active).toBe(1);
+      expect(host.loader().state()).toEqual({ loading: true, loaded: false, error: null });
+      expect(textOf()).toBe('loading');
+    });
+
+    it('keeps a load that a state listener starts after cancel', async () => {
+      const counter = { active: 0 };
+      await render({ source: () => trackActive(counter) });
+      onceWhen(
+        (state) => !state.loading,
+        () => {
+          host.loader().load();
+        },
+      );
+
+      host.loader().cancel();
+
+      expect(counter.active).toBe(1);
+      expect(host.loader().state().loading).toBe(true);
+    });
+
+    it('does not start the source when a state listener cancels a starting load', async () => {
+      let calls = 0;
+      await render({
+        source: () => {
+          calls++;
+          if (calls === 1) {
+            return of('first');
+          }
+          return NEVER;
+        },
+      });
+      onceWhen(
+        (state) => state.loading,
+        () => {
+          host.loader().cancel();
+        },
+      );
+
+      host.loader().load();
+
+      expect(calls).toBe(1);
+      expect(host.loader().state().loading).toBe(false);
+    });
+
+    it('keeps data that a state listener sets while a load starts', async () => {
+      let calls = 0;
+      await render({
+        source: () => {
+          calls++;
+          return of('from source');
+        },
+      });
+      onceWhen(
+        (state) => state.loading,
+        () => {
+          host.loader().setData('cached');
+        },
+      );
+
+      host.loader().load();
+      await settle();
+
+      expect(calls).toBe(1);
+      expect(textOf()).toBe('cached');
+    });
+  });
+
   describe('debouncing', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

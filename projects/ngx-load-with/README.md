@@ -270,7 +270,7 @@ Changing `ngxLoadWith` or `ngxLoadWithArgs` starts a new load. Both are compared
 
 | Output               | Payload           | Emits                                                                                                                                                                        |
 | -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loadStart`          | –                 | When the source is subscribed to, after any debounce.                                                                                                                        |
+| `loadStart`          | –                 | Right before the source is subscribed to, after any debounce.                                                                                                                |
 | `loadSuccess`        | `T`               | For every value the source emits.                                                                                                                                            |
 | `loadError`          | `Error`           | When the source fails.                                                                                                                                                       |
 | `loadFinish`         | –                 | When a started load completes, fails, or is stopped with `cancel()`, `setData()` or `setError()`. Not when it is replaced by a new load, and not when the view is destroyed. |
