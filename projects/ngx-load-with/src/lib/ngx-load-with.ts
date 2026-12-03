@@ -86,7 +86,7 @@ interface Placeholder {
 type StateUpdate<T> = Partial<LoadingState<T>>;
 
 const INITIAL_STATE: LoadingState<never> = { loading: false, loaded: false };
-const LOADING_UPDATE: Partial<LoadingState<never>> = { loading: true, error: null };
+const LOADING_UPDATE: StateUpdate<never> = { loading: true, error: null };
 
 /**
  * Structural directive that subscribes to an Observable (or a function that

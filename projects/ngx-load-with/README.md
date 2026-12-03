@@ -268,13 +268,13 @@ Changing `ngxLoadWith` or `ngxLoadWithArgs` starts a new load. Both are compared
 
 ### Outputs
 
-| Output               | Payload           | Emits                                                                                                                                                                        |
-| -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loadStart`          | –                 | Right before the source is subscribed to, after any debounce.                                                                                                                |
-| `loadSuccess`        | `T`               | For every value the source emits.                                                                                                                                            |
-| `loadError`          | `Error`           | When the source fails.                                                                                                                                                       |
-| `loadFinish`         | –                 | When a started load completes, fails, or is stopped with `cancel()`, `setData()` or `setError()`. Not when it is replaced by a new load, and not when the view is destroyed. |
-| `loadingStateChange` | `LoadingState<T>` | On every state change, starting with the current state.                                                                                                                      |
+| Output               | Payload           | Emits                                                                                                                                                                                                                                                       |
+| -------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loadStart`          | –                 | Right before the source is subscribed to, after any debounce.                                                                                                                                                                                               |
+| `loadSuccess`        | `T`               | For every value the source emits.                                                                                                                                                                                                                           |
+| `loadError`          | `Error`           | When the source fails.                                                                                                                                                                                                                                      |
+| `loadFinish`         | –                 | When a started load completes, fails, or is stopped with `cancel()`, `setData()` or `setError()`. Not when it is replaced by a new load (including one a `loadingStateChange` listener starts in response to the stop), and not when the view is destroyed. |
+| `loadingStateChange` | `LoadingState<T>` | On every state change, starting with the current state.                                                                                                                                                                                                     |
 
 ### Properties and methods
 
@@ -327,6 +327,7 @@ type LoadSource<T, A = unknown> = Observable<T> | LoadFn<T, A>;
 - **Cancellation**: a new load, `cancel()`, `setData()`, `setError()` and destroying the view all unsubscribe from the running source.
 - **Empty sources**: a source that completes without a value ends the load. Previously loaded data stays; if there is none, nothing is shown.
 - **Debounce** applies to every load, including the first one and `load()` calls.
+- **Listeners that call back**: when a `loadingStateChange` listener synchronously calls `load()`, `cancel()`, `setData()` or `setError()`, listeners subscribed after it may receive the resulting states out of order. `state()` is always current.
 - **Signals**: `load()`, `cancel()`, `setData()` and `setError()` do not track signals, so calling them from an `effect()` does not create dependencies.
 - **Change detection**: the directive marks its view for check when the state changes, so it works with `OnPush` components and zoneless apps.
 
