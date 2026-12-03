@@ -114,6 +114,62 @@ class EffectHost {
   imports: [NgxLoadWith],
   template: `
     <ng-template
+      #loader="ngxLoadWith"
+      [ngxLoadWith]="find"
+      [ngxLoadWithArgs]="args()"
+      (loadFinish)="reloadOnce(loader)"
+      let-value
+    >
+      {{ value }}
+    </ng-template>
+  `,
+})
+class ReloadingListenerHost {
+  readonly args = signal('first');
+  readonly calls: string[] = [];
+  reloads = 1;
+
+  readonly find = (args: string): Observable<string> => {
+    this.calls.push(args);
+    return of(`data ${args}`);
+  };
+
+  reloadOnce(loader: NgxLoadWith<string, string>): void {
+    if (this.reloads > 0) {
+      this.reloads--;
+      loader.load();
+    }
+  }
+}
+
+@Component({
+  imports: [NgxLoadWith],
+  template: `
+    <ng-template #loader="ngxLoadWith" [ngxLoadWith]="source" let-value>
+      {{ value }}
+    </ng-template>
+  `,
+})
+class SetDataEffectHost {
+  readonly loader = viewChild.required<NgxLoadWith<string>>('loader');
+  readonly source = NEVER;
+  readonly value = signal('first');
+  readonly marker = signal(0);
+  effectRuns = 0;
+
+  constructor() {
+    effect(() => {
+      const value = this.value();
+      this.effectRuns++;
+      this.loader().setData(value);
+    });
+  }
+}
+
+@Component({
+  imports: [NgxLoadWith],
+  template: `
+    <ng-template
       [ngxLoadWith]="source"
       (loadSuccess)="lastValue = $event"
       (loadError)="lastError = $event.message"
@@ -510,6 +566,66 @@ describe('NgxLoadWith', () => {
     });
   });
 
+  describe('listeners that call back into the directive', () => {
+    it('reloads from a listener during the first load', async () => {
+      const listenerFixture = TestBed.createComponent(ReloadingListenerHost);
+      await listenerFixture.whenStable();
+
+      expect(listenerFixture.componentInstance.calls).toEqual(['first', 'first']);
+    });
+
+    it('reloads with the new args from a listener during an input-triggered load', async () => {
+      const listenerFixture = TestBed.createComponent(ReloadingListenerHost);
+      const listenerHost = listenerFixture.componentInstance;
+      await listenerFixture.whenStable();
+
+      listenerHost.reloads = 1;
+      listenerHost.args.set('second');
+      await listenerFixture.whenStable();
+
+      expect(listenerHost.calls).toEqual(['first', 'first', 'second', 'second']);
+      expect(textOf(listenerFixture)).toBe('data second');
+    });
+
+    it('does not call the load function when a loadStart listener cancels', async () => {
+      let calls = 0;
+      await render({
+        source: () => {
+          calls++;
+          return NEVER;
+        },
+      });
+      const subscription = host.loader().loadStart.subscribe(() => {
+        subscription.unsubscribe();
+        host.loader().cancel();
+      });
+
+      host.loader().load();
+
+      expect(calls).toBe(1);
+      expect(host.events).toEqual(['start', 'start', 'finish']);
+      expect(host.loader().state().loading).toBe(false);
+    });
+
+    it('does not track signals that state subscribers read when setData() runs in an effect', async () => {
+      const effectFixture = TestBed.createComponent(SetDataEffectHost);
+      const effectHost = effectFixture.componentInstance;
+      await effectFixture.whenStable();
+      effectHost.loader().loadingStateChange.subscribe(() => {
+        effectHost.marker();
+      });
+      effectHost.value.set('second');
+      await effectFixture.whenStable();
+      const runs = effectHost.effectRuns;
+
+      effectHost.marker.set(1);
+      await effectFixture.whenStable();
+
+      expect(effectHost.effectRuns).toBe(runs);
+      expect(effectHost.loader().state().data).toBe('second');
+    });
+  });
+
   describe('debouncing', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -694,6 +810,27 @@ describe('NgxLoadWith', () => {
       expect(host.events).toEqual(['start', 'start']);
     });
 
+    it('does not emit loadFinish when a replacing load is cancelled before it starts', async () => {
+      await render({ source: NEVER });
+
+      host.debounceTime.set(300);
+      await settle();
+      host.loader().load();
+      host.loader().cancel();
+
+      expect(host.events).toEqual(['start']);
+    });
+
+    it('emits loadFinish once per load', async () => {
+      await render({ source: NEVER });
+
+      host.loader().cancel();
+      host.loader().cancel();
+      host.loader().setData('manual');
+
+      expect(host.events).toEqual(['start', 'finish']);
+    });
+
     it('does not emit loadFinish when nothing has started', async () => {
       await render({ source: NEVER, debounceTime: 300 });
 
@@ -755,8 +892,13 @@ describe('NgxLoadWith', () => {
     it('does not emit outputs after it is destroyed', async () => {
       const warn = vi.spyOn(console, 'warn');
       await render({ source: NEVER });
+      const loader = host.loader();
 
       fixture.destroy();
+      loader.load();
+      loader.cancel();
+      loader.setData('late');
+      loader.setError(new Error('late'));
 
       expect(host.events).toEqual(['start']);
       expect(warn).not.toHaveBeenCalled();

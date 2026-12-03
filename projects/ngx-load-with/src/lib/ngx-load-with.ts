@@ -22,7 +22,6 @@ import {
 import {
   catchError,
   combineLatest,
-  defer,
   defaultIfEmpty,
   isObservable,
   map,
@@ -170,11 +169,13 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   private readonly state$ = merge(
     this.stateOverrides,
     merge(
-      this.loadCall$,
+      // Keep this branch first: withLatestFrom must see a new call before the input branch
+      // starts it, so a listener that calls load() during that load gets the new args.
       this.loadRequests.pipe(
         withLatestFrom(this.loadCall$),
         map(([, call]) => call),
       ),
+      this.loadCall$,
     ).pipe(switchMap((call) => this.runLoad(call))),
   ).pipe(
     scan((state: LoadingState<T>, update) => ({ ...state, ...update }), INITIAL_STATE),
@@ -190,7 +191,6 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private loadedView?: EmbeddedViewRef<LoadedTemplateContext<T>>;
   private placeholder?: Placeholder;
-  private loadInProgress = false;
 
   constructor() {
     combineLatest([this.state$, toObservable(this.renderOptions)])
@@ -234,9 +234,8 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private overrideState(update: StateUpdate<T>): void {
     untracked(() => {
-      this.stopRequests.next();
       this.stateOverrides.next(update);
-      this.finishLoad();
+      this.stopRequests.next();
     });
   }
 
@@ -249,9 +248,9 @@ export class NgxLoadWith<T = unknown, A = unknown> {
 
   private runLoad(call: () => Observable<T>): Observable<StateUpdate<T>> {
     return this.waitForDebounce().pipe(
-      switchMap(() => this.fetch(call)),
-      startWith({ loading: true, error: null }),
       takeUntil(this.stopRequests),
+      switchMap(() => this.fetch(call)),
+      startWith<StateUpdate<T>>({ loading: true, error: null }),
     );
   }
 
@@ -264,34 +263,34 @@ export class NgxLoadWith<T = unknown, A = unknown> {
   }
 
   private fetch(call: () => Observable<T>): Observable<StateUpdate<T>> {
-    return this.startLoad(call).pipe(
-      tap((data) => {
-        this.loadSuccess.emit(data);
-      }),
-      map((data): StateUpdate<T> => ({ loading: false, loaded: true, data })),
+    return this.loadData(call).pipe(
       catchError((thrown: unknown) => this.handleError(thrown)),
       defaultIfEmpty<StateUpdate<T>, StateUpdate<T>>({ loading: false }),
+      takeUntil(this.stopRequests),
       tap({
         complete: () => {
-          this.finishLoad();
+          this.loadFinish.emit();
         },
       }),
     );
   }
 
-  private startLoad(call: () => Observable<T>): Observable<T> {
-    return defer(() => {
-      this.loadInProgress = true;
-      this.loadStart.emit();
-      return call();
-    });
+  private loadData(call: () => Observable<T>): Observable<StateUpdate<T>> {
+    return this.startLoad(call).pipe(
+      tap((data) => {
+        this.loadSuccess.emit(data);
+      }),
+      map((data): StateUpdate<T> => ({ loading: false, loaded: true, data })),
+    );
   }
 
-  private finishLoad(): void {
-    if (this.loadInProgress) {
-      this.loadInProgress = false;
-      this.loadFinish.emit();
-    }
+  private startLoad(call: () => Observable<T>): Observable<T> {
+    return of(undefined).pipe(
+      tap(() => {
+        this.loadStart.emit();
+      }),
+      switchMap(() => call()),
+    );
   }
 
   private handleError(thrown: unknown): Observable<StateUpdate<T>> {

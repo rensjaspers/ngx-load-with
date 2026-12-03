@@ -327,7 +327,7 @@ type LoadSource<T, A = unknown> = Observable<T> | LoadFn<T, A>;
 - **Cancellation**: a new load, `cancel()`, `setData()`, `setError()` and destroying the view all unsubscribe from the running source.
 - **Empty sources**: a source that completes without a value ends the load. Previously loaded data stays; if there is none, nothing is shown.
 - **Debounce** applies to every load, including the first one and `load()` calls.
-- **Signals**: `load()`, `cancel()`, `setData()` and `setError()` do not track signals, so calling them from an `effect()` or `computed()` does not create dependencies.
+- **Signals**: `load()`, `cancel()`, `setData()` and `setError()` do not track signals, so calling them from an `effect()` does not create dependencies.
 - **Change detection**: the directive marks its view for check when the state changes, so it works with `OnPush` components and zoneless apps.
 
 ## Migrating from version 4
