@@ -1,0 +1,5 @@
+{
+  "name": "ngx-load-with-consumer",
+  "private": true,
+  "description": "Installs the packed library into a fresh Angular app to check each supported Angular version. Run through scripts/test-consumer.sh."
+}
