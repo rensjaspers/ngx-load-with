@@ -32,3 +32,7 @@ scripts/test-consumer.sh 22
 2. Run `npm run check`.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/) in the Angular style (`fix: …`, `feat: …`). Releases and the changelog are generated from them by semantic-release. Mark a breaking change with a `BREAKING CHANGE: …` footer in the commit body; a `!` after the type alone does not trigger a major release.
 4. Open a pull request against `main`.
+
+## Releases
+
+Every push to `main` runs semantic-release in CI. It publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (GitHub Actions OIDC), so no npm token is stored in the repository. The trusted publisher on npmjs.com points at `rensjaspers/ngx-load-with` and the workflow file `ci.yml`; renaming that file breaks publishing until the setting is updated.
